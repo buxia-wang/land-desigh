@@ -1,7 +1,8 @@
+import {surface, boxMapping, foldedWall, trunkGeometry, waitForMaterials} from './surface-library.js?v=1.27';
 import * as THREE from 'three';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFExporter} from './vendor/GLTFExporter.js';
-import {furnishContainer,buildSiteDetails} from './detail-design.js?v=1.25';
+import {furnishContainer,buildSiteDetails} from './detail-design.js?v=1.27';
 import { finishGround, daylight, broadleafCrown, palmLeafTexture, palmBarkTexture, carShell } from './realistic-surfaces.js?v=1.26';
 const $=id=>document.getElementById(id);let seed=47;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}const P=(x,z)=>[(x-600)*.12,(z-720)*.12];
 const scene=new THREE.Scene();scene.background=new THREE.Color('#bbced0');scene.fog=new THREE.Fog('#bbced0',180,650);const model=new THREE.Group();model.name='参考规划_米制概念模型';scene.add(model);
@@ -12,16 +13,17 @@ controls.mouseButtons={LEFT:THREE.MOUSE.ROTATE,MIDDLE:THREE.MOUSE.PAN,RIGHT:THRE
 controls.enablePan=true;
 daylight(scene);
 const hemi=new THREE.HemisphereLight('#dbe8f2','#908778',1.35);scene.add(hemi);const sun=new THREE.DirectionalLight('#fff0d7',2.7);sun.position.set(-90,125,45);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-145,right:145,top:145,bottom:-145,near:1,far:450});sun.shadow.bias=-.0004;sun.shadow.normalBias=.12;scene.add(sun);
-function material(color,extra={}){return new THREE.MeshStandardMaterial({color,roughness:.92,...extra})}const mats={plaster:material('#e5decb'),wood:material('#5c4635'),metal:material('#43504b',{metalness:.5,roughness:.4}),glass:material('#758c93',{metalness:.45,roughness:.18}),tile:material('#875746'),bark:material('#f1ecdd',{map:palmBarkTexture()}),leaf:material('#4d7840',{side:THREE.DoubleSide}),concrete:material('#b6b4a6'),white:material('#e6e4d2')};
+function material(color,extra={}){return new THREE.MeshStandardMaterial({color,roughness:.92,...extra})}const mats={plaster:surface('render','#e5decb'),wood:surface('oak','#936e50'),roughBark:surface('bark','#e1d8cd'),metal:material('#43504b',{metalness:.5,roughness:.4}),glass:material('#758c93',{metalness:.45,roughness:.18}),tile:material('#875746'),bark:material('#f1ecdd',{map:palmBarkTexture()}),leaf:material('#4d7840',{side:THREE.DoubleSide}),concrete:surface('stone','#d2d0c5'),white:material('#e6e4d2')};
 function noiseTex(a,b,size=256){let c=document.createElement('canvas');c.width=c.height=size;let ctx=c.getContext('2d');ctx.fillStyle=a;ctx.fillRect(0,0,size,size);for(let i=0;i<18000;i++){ctx.globalAlpha=.04+rand()*.13;ctx.fillStyle=rand()>.5?b:a;ctx.fillRect(rand()*size,rand()*size,rand()*2+1,rand()*2+1)}let t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(100,100);t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;t.colorSpace=THREE.SRGBColorSpace;return t}
-let grassTex=noiseTex('#71834e','#3c5634');let grassMat=material('#cbd2be',{map:grassTex});let concreteTex=noiseTex('#c6c5be','#a6aaa3');finishGround(grassTex,true);
-finishGround(concreteTex,false);
-concreteTex.repeat.set(480,480);const roadMat=material('#d4d3cb',{map:concreteTex,bumpMap:concreteTex,bumpScale:.013,roughness:.95}),jointMat=material('#8e9690');
-function box(w,h,d,x,y,z,mat,parent=model){let m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;parent.add(m);return m}
+let grassTex=noiseTex('#71834e','#3c5634');let grassMat=material('#cbd2be',{map:grassTex});finishGround(grassTex,true);
+// Preserve the placement seed formerly consumed by the procedural concrete texture.
+for(let i=0;i<18000*6;i++) rand();
+const roadMat=surface('concrete','#e5e4dc'),jointMat=material('#8e9690');
+function box(w,h,d,x,y,z,mat,parent=model){let m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);boxMapping(m.geometry,mat,x,y,z);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;parent.add(m);return m}
 // Clip every site surface against the original, immutable triangular boundary.
 function boundaryClearance(x,z){return Math.min(...land.map((a,i)=>{const b=land[(i+1)%land.length];return ((b[0]-a[0])*(z-a[1])-(b[1]-a[1])*(x-a[0]))/Math.hypot(b[0]-a[0],b[1]-a[1])}))}
 function clipToLand(points,inset=0){let result=points;for(let i=0;i<land.length;i++){const a=land[i],b=land[(i+1)%land.length],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz),side=p=>(dx*(p[1]-a[1])-dz*(p[0]-a[0]))/len-inset,input=result;result=[];for(let j=0;j<input.length;j++){const p=input[j],q=input[(j+1)%input.length],u=side(p),v=side(q);if(u>=0)result.push(p);if((u>=0)!==(v>=0)){const t=u/(u-v);result.push([p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1])])}}}return result}
-function poly(points,mat,y=.025,parent=model){points=clipToLand(points);if(points.length<3)return new THREE.Group();let shape=new THREE.Shape();points.forEach(([x,z],i)=>i?shape.lineTo(x,-z):shape.moveTo(x,-z));shape.closePath();let geometry=new THREE.ShapeGeometry(shape);if(mat.map===grassTex||mat.map===concreteTex){const position=geometry.attributes.position,uv=geometry.attributes.uv;for(let i=0;i<position.count;i++)uv.setXY(i,position.getX(i)/1600+.5,position.getY(i)/1600+.5)}let mesh=new THREE.Mesh(geometry,mat);mesh.rotation.x=-Math.PI/2;mesh.position.y=y;mesh.receiveShadow=true;parent.add(mesh);return mesh}
+function poly(points,mat,y=.025,parent=model){points=clipToLand(points);if(points.length<3)return new THREE.Group();let shape=new THREE.Shape();points.forEach(([x,z],i)=>i?shape.lineTo(x,-z):shape.moveTo(x,-z));shape.closePath();let geometry=new THREE.ShapeGeometry(shape);if(mat.map===grassTex){const position=geometry.attributes.position,uv=geometry.attributes.uv;for(let i=0;i<position.count;i++)uv.setXY(i,position.getX(i)/1600+.5,position.getY(i)/1600+.5)}let mesh=new THREE.Mesh(geometry,mat);mesh.rotation.x=-Math.PI/2;mesh.position.y=y;mesh.receiveShadow=true;parent.add(mesh);return mesh}
 function slab(points,depth,y,parent){points=clipToLand(points);if(points.length<3)return new THREE.Group();const shape=new THREE.Shape();points.forEach(([x,z],i)=>i?shape.lineTo(x,-z):shape.moveTo(x,-z));shape.closePath();const mesh=new THREE.Mesh(new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,steps:1}),mats.concrete);mesh.rotation.x=-Math.PI/2;mesh.position.y=y;mesh.receiveShadow=true;parent.add(mesh);return mesh}
 let ground=new THREE.Mesh(new THREE.PlaneGeometry(1600,1600),grassMat);ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);const land=[P(23,1330),P(1060,30),P(1070,1145)];poly(land,material('#c7d2ad',{map:grassTex}));const upper=[P(570,610),P(1060,30),P(1065,625)];poly(upper,material('#b5c2a4',{map:grassTex}),.04);poly([P(23,1330),P(385,830),P(334,1270)],material('#b8b19a',{map:grassTex}),.05);poly([P(335,1270),P(533,875),P(1067,881),P(1070,1145)],material('#d1cfb2',{map:grassTex}),.045);
 // Separate road intersection surfaces physically; offsets survive GLB export.
@@ -29,7 +31,13 @@ let roadSurfaceIndex=0;const roads=[],roadSegments=[],roadGroup=new THREE.Group(
 function road(points,width,name='接入道路',endWidth=width){const pp=points.map(p=>P(...p)),route={name,points:pp,width,endWidth,surface:'水泥路基'};roads.push(route);for(let i=1;i<pp.length;i++){const a=pp[i-1],b=pp[i],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz),nx=dz/length,nz=-dx/length,y=.142+roadSurfaceIndex++*.001;
 const widthAt=t=>width+(endWidth-width)*t/length,at=(t,offset)=>[a[0]+dx/length*t+nx*offset*widthAt(t)/width,a[1]+dz/length*t+nz*offset*widthAt(t)/width];
 const ribbon=(lo,hi,start=0,end=length)=>[at(start,lo),at(end,lo),at(end,hi),at(start,hi)];
-slab(ribbon(-width/2,width/2),.11,.025,roadGroup).name='水泥稳定路基';poly(ribbon(-width/2,width/2),roadMat,y,roadGroup).name='水泥路面_'+width+(width===endWidth?'':'至'+endWidth)+'m';
+slab(ribbon(-width/2,width/2),.11,.025,roadGroup).name='水泥稳定路基';const pavement=poly(ribbon(-width/2,width/2),roadMat,y,roadGroup);
+const {position,uv}=pavement.geometry.attributes;
+for(let k=0;k<uv.count;k++){
+  const x=position.getX(k)-a[0], z=-position.getY(k)-a[1];
+  uv.setXY(k,x*nx+z*nz,(x*dx+z*dz)/length);
+}
+pavement.name='水泥路面_'+width+(width===endWidth?'':'至'+endWidth)+'m';
 roadSegments.push({route,a,b,dx,dz,length,nx,nz,width,endWidth,widthAt,y,ribbon,envelope:ribbon(-width/2,width/2)});}
 const segments=roadSegments.filter(s=>s.route===route);for(let i=1;i<segments.length;i++){const prev=segments[i-1],next=segments[i],p=next.a;for(const side of [-1,1]){const join=[p,[p[0]+prev.nx*width/2*side,p[1]+prev.nz*width/2*side],[p[0]+next.nx*width/2*side,p[1]+next.nz*width/2*side]];slab(join,.11,.025,roadGroup).name='转角连续路基';poly(join,roadMat,Math.max(prev.y,next.y)+.0005,roadGroup).name='转角连续水泥路面';}}}
 // Trace the user's black centerlines in the original plan coordinates.
@@ -83,8 +91,8 @@ let bladeGeo=new THREE.BufferGeometry();bladeGeo.setAttribute('position',new THR
 const collisions=[],containerLayout=[],houseRoofs=[],houseFacades=[],houseDoors=[],interiorGroups=[],homeDoorCollisions=[];
 const housingStart=model.children.length;
 let [hx,hz]=P(260,1132);
-const containerMat=material('#d9ddd3',{metalness:.35,roughness:.62});
-const frameMat=material('#465b51',{metalness:.55,roughness:.42});
+const containerMat=surface('enamel','#d9ddd3',.16);
+const frameMat=surface('enamel','#465b51',.23);
 const windowGlass=new THREE.MeshPhysicalMaterial({color:'#adc6c3',metalness:.05,roughness:.12,transparent:true,opacity:.28,depthWrite:false,side:THREE.DoubleSide});
 const roomRoles=['主卧','客卧','卫浴洗衣','起居室','餐厨','书房客房'];
 function containerHome(name,x,z,rotation=0,inward=1){
@@ -110,7 +118,7 @@ function containerHome(name,x,z,rotation=0,inward=1){
  for(let side of [-1,1]){
  const parent=side===inward?facade:group;
  box(w,.1,.09,0,base+.05,side*(d/2+.02),frameMat,parent);box(w,.1,.09,0,base+h-.05,side*(d/2+.02),frameMat,parent);
- for(let k=-w/2+.22;k<w/2-.14;k+=.19){let spans=[[base+.13,base+h-.13]];if(side===inward){const hole=holes.find(a=>k>a[0]-.03&&k<a[1]+.03);if(hole)spans=[[base+.13,hole[2]],[hole[3],base+h-.13]]}for(const [lo,hi]of spans)if(hi-lo>.04)box(.035,hi-lo,.035,k,(lo+hi)/2,side*(d/2+.02),containerMat,parent)}
+ foldedWall(parent,w,d,base,h,side,side===inward?holes:[],containerMat);
  }
  for(let wx of [-1.65,1.5]){
  for(const side of [-1,1])box(.07,1.32,.095,wx+side*.675,1.9,front,frameMat,facade);
@@ -149,7 +157,7 @@ containerHome('集装箱房_下排01',firstX,bottomZ,0,-1);
 containerHome('集装箱房_下排02',firstX+step,bottomZ,0,-1);
 containerHome('集装箱房_下排03',firstX+step*2,bottomZ,0,-1);
 // Shared courtyard and approach to the opening.
-poly([[leftX-.3,topZ-1.5],[firstX+step*2+3.35,topZ-1.5],[firstX+step*2+3.35,bottomZ+1.6],[leftX-.3,bottomZ+1.6]],material('#b8b8a5'),.075);
+poly([[leftX-.3,topZ-1.5],[firstX+step*2+3.35,topZ-1.5],[firstX+step*2+3.35,bottomZ+1.6],[leftX-.3,bottomZ+1.6]],surface('stone','#deded2'),.075);
 
 // Align housing to the lower fence and maintain 1.5 m clear between outer rear wall and fence face.
 const fenceSlope=(land[2][1]-land[0][1])/(land[2][0]-land[0][0]);
@@ -182,12 +190,12 @@ const foliage = broadleafCrown();
 const leafFinish = color => material(color, foliage.surface);
 const orchardLeaf=[leafFinish('#afbd92'),leafFinish('#c8cf9b'),leafFinish('#b6c89d')];
 const fruitMat=material('#e5a243',{roughness:.7});
-const branchGeo=new THREE.CylinderGeometry(.055,.10,1,7),crownGeo=foliage.geometry,fruitGeo=new THREE.SphereGeometry(.115,8,6);
-function branchBetween(a,b,parent){let v=new THREE.Vector3().subVectors(b,a);let branch=new THREE.Mesh(branchGeo,mats.wood);branch.position.copy(a).add(b).multiplyScalar(.5);branch.scale.y=v.length();branch.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());branch.castShadow=true;parent.add(branch)}
+const branchGeo=trunkGeometry(.055,.10,1,7),crownGeo=foliage.geometry,fruitGeo=new THREE.SphereGeometry(.115,8,6);
+function branchBetween(a,b,parent){let v=new THREE.Vector3().subVectors(b,a);let branch=new THREE.Mesh(branchGeo,mats.roughBark);branch.position.copy(a).add(b).multiplyScalar(.5);branch.scale.y=v.length();branch.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());branch.castShadow=true;parent.add(branch)}
 for(let z=23;z<=48;z+=5.6)for(let x=-40;x<=-20;x+=5.6){if(!inside(x,z,orchardArea)||!inside(x,z)||nearRoad(x,z,3))continue;
  const g=new THREE.Group();g.position.set(x,0,z);g.name='果树_'+(orchardTrees.length+1);orchardGroup.add(g);orchardTrees.push({x,z,h:4.4});
  const bed=new THREE.Mesh(new THREE.CircleGeometry(1.35,24),material('#77694b'));bed.rotation.x=-Math.PI/2;bed.position.y=.085;bed.receiveShadow=true;g.add(bed);
- let stem=new THREE.Mesh(new THREE.CylinderGeometry(.13,.22,2.6,10),mats.wood);stem.position.y=1.3;stem.castShadow=true;g.add(stem);
+ let stem=new THREE.Mesh(trunkGeometry(.13,.22,2.6,10),mats.roughBark);stem.position.y=1.3;stem.castShadow=true;g.add(stem);
  for(let j=0;j<5;j++){let angle=j*Math.PI*2/5,xx=Math.cos(angle)*1.08,zz=Math.sin(angle)*1.08;
  branchBetween(new THREE.Vector3(0,1.8,0),new THREE.Vector3(xx,3.15,zz),g);
  let crown=new THREE.Mesh(crownGeo,orchardLeaf[j%3]);crown.position.set(xx,3.45+(j%2)*.3,zz);crown.scale.set(1.3,1.18,1.3);crown.rotation.set(rand()*.3,rand()*6.28,rand()*.2);crown.castShadow=crown.receiveShadow=true;g.add(crown);
@@ -266,7 +274,7 @@ const shadeTrees=[{x:-58.2,z:64.7,r:2.5},{x:-56.2,z:68.7,r:2.0},{x:-31.5,z:62.4,
 const shadeGroup=new THREE.Group();shadeGroup.name='生活区_四棵遮阴树';model.add(shadeGroup);
 const shadeLeaves=[leafFinish('#a9bd9c'),leafFinish('#bdcda4'),leafFinish('#b1c099')];
 shadeTrees.forEach((t,i)=>{let tree=new THREE.Group();tree.name='遮阴树_'+(i+1);tree.position.set(t.x,0,t.z);tree.scale.set(t.r/4.2,1,t.r/4.2);shadeGroup.add(tree);
- const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.22,.40,4.7,12),mats.wood);trunk.position.y=2.35;trunk.castShadow=true;tree.add(trunk);
+ const trunk=new THREE.Mesh(trunkGeometry(.22,.40,4.7,12),mats.roughBark);trunk.position.y=2.35;trunk.castShadow=true;tree.add(trunk);
  for(let j=0;j<7;j++){let a=j*Math.PI*2/7,xx=Math.cos(a)*2.05,zz=Math.sin(a)*2.05;branchBetween(new THREE.Vector3(0,2.7,0),new THREE.Vector3(xx,5.3,zz),tree);let crown=new THREE.Mesh(crownGeo,shadeLeaves[j%3]);crown.position.set(xx,5.7+(j%3)*.25,zz);crown.scale.set(2.15,1.75,2.15);crown.rotation.y=j; crown.castShadow=crown.receiveShadow=true;tree.add(crown)}
  let crown=new THREE.Mesh(crownGeo,shadeLeaves[1]);crown.position.y=6.7;crown.scale.set(2.6,1.65,2.6);crown.castShadow=crown.receiveShadow=true;tree.add(crown);
  const bed=new THREE.Mesh(new THREE.CircleGeometry(.95,24),material('#847654'));bed.rotation.x=-Math.PI/2;bed.position.y=.12;bed.receiveShadow=true;tree.add(bed);collisions.push({x:t.x,z:t.z,w:.85,d:.85,angle:0});
@@ -301,7 +309,7 @@ for(let py of [760,930,1110]){let [x,z]=P(500,py);cableRoute('路灯'+py+'支线
 // Three covered bays fit within the slanted fence pocket; local front faces the access road.
 const parking={carport:{x:-40.4,z:46.5,w:8.4,d:5.3,angle:Math.PI/2,bays:3},temporary:{x:-24.5,z:54.3,w:8.4,d:6.4,angle:0,bays:3,bayLength:5,bayWidth:2.7,vehicleAngle:0},access:{width:3,points:[[mainRoadXAt(49.2),49.2],[-36.8,49.2],[-36.8,43.4]]}};
 const carportGroup=new THREE.Group();carportGroup.name='围栏内_三车位车棚';carportGroup.position.set(parking.carport.x,0,parking.carport.z);carportGroup.rotation.y=parking.carport.angle;model.add(carportGroup);
-const pavementMat=roadMat,parkingPaint=material('#ede8cc'),roofMat=material('#54726d',{metalness:.5,roughness:.5});
+const pavementMat=roadMat,parkingPaint=material('#ede8cc'),roofMat=surface('enamel','#54726d',.25);
 box(8.8,.15,5.7,0,.14,0,pavementMat,carportGroup);
 for(let x of [-4.2,-1.4,1.4,4.2])for(let z of [-2.55,2.55]){
  const column=box(.12,2.95,.12,x,1.64,z,mats.metal,carportGroup);
@@ -324,7 +332,7 @@ road(parking.access.points.map(([x,z])=>[x/.12+600,z/.12+720]),parking.access.wi
 // Open apron joins the three-metre access lane without blocking doors or the well.
 poly([[-38.0,42.0],[-35.3,42.0],[-35.3,50.3],[-38.0,50.3]],roadMat,.17);
 const temporaryGroup=new THREE.Group();temporaryGroup.name='入口旁_三个临时车位';temporaryGroup.position.set(parking.temporary.x,0,parking.temporary.z);temporaryGroup.rotation.y=parking.temporary.angle;model.add(temporaryGroup);
-const temporaryPaving=material('#567987',{roughness:.96}),temporaryPaint=material('#f4f5ef');
+const temporaryPaving=surface('coating','#567987'),temporaryPaint=material('#f4f5ef');
 box(parking.temporary.w,.10,parking.temporary.d,0,.105,0,temporaryPaving,temporaryGroup).name='蓝灰色临时停车地坪';
 // Three upright 2.7 x 5 m bays face the east-west roads squarely.
 for(let x of [-4.05,-1.35,1.35,4.05])box(.085,.018,5,x,.17,0,temporaryPaint,temporaryGroup).name='临时车位整齐划线';
@@ -360,7 +368,7 @@ const perimeterTrees=[],perimeterGroup=new THREE.Group();perimeterGroup.name='�
 const treeGeo=foliage.geometry,treeMat=leafFinish('#b9c7a0');
 for(let z=22;z<=44;z+=11){const x=51.2;if(boundaryClearance(x,z)>4&&!nearRoad(x,z,4))perimeterTrees.push({x,z})}
 for(let x=-5;x<=42;x+=11){let z=fenceSlope*x+fenceIntercept-4.6;if(boundaryClearance(x,z)>4&&!nearRoad(x,z,4))perimeterTrees.push({x,z})}
-for(const t of perimeterTrees){const g=new THREE.Group();g.position.set(t.x,0,t.z);perimeterGroup.add(g);box(.26,4.5,.26,0,2.25,0,mats.wood,g);for(let j=0;j<3;j++){const crown=new THREE.Mesh(treeGeo,treeMat);crown.position.set(j===1?.65:0,4.3+j*.4,j===2?.55:0);crown.scale.set(2.1,1.65,2.1);crown.castShadow=true;g.add(crown)}}
+for(const t of perimeterTrees){const g=new THREE.Group();g.position.set(t.x,0,t.z);perimeterGroup.add(g);box(.26,4.5,.26,0,2.25,0,mats.roughBark,g);for(let j=0;j<3;j++){const crown=new THREE.Mesh(treeGeo,treeMat);crown.position.set(j===1?.65:0,4.3+j*.4,j===2?.55:0);crown.scale.set(2.1,1.65,2.1);crown.castShadow=true;g.add(crown)}}
 // Lighting fixtures along the main circulation.
 for(let py of [760,930,1110]){let [x,z]=P(500,py);box(.09,3.7,.09,x,1.85,z,mats.metal);box(.5,.12,.5,x,3.7,z,mats.metal);box(.35,.12,.35,x,3.57,z,material('#fff1cd',{emissive:'#ffd59b',emissiveIntensity:.6}))}
 finishRoadDetails();
@@ -402,11 +410,11 @@ $('sun').oninput=e=>{renderer.shadowMap.needsUpdate=true;let t=e.target.value/10
 function dialog(content){keys={};drag=null;resetTouchInput();$('dialogContent').innerHTML=content;$('dialog').showModal()}$('closeDialog').onclick=()=>$('dialog').close();$('reference').onclick=()=>dialog('<h2>原始规划图</h2><p>三角地块边界与分区按图还原。红色手绘标注解释为道路宽度。截图不含测绘边长，因此面积标签保留原图数据，模型比例为估算。</p><img src="reference.png" alt="用户提供的原始土地规划图">');$('help').onclick=()=>dialog('<h2>自由探索这片土地</h2><ul><li><b>环绕浏览：</b>左键拖动旋转，右键或中键拖动平移，滚轮缩放；触屏用一指旋转、双指缩放。若远程互联把右键转成滚动，点击底部“平移”后用左键或一指拖动；再次点击“平移”或“环绕浏览”恢复旋转。</li><li><b>地面漫游：</b>点击场景后，鼠标转头，WASD 移动，Shift 加速。Esc 退出鼠标锁定。手机端用左侧摇杆移动，拖动画面转向，右侧上下按钮调整视点高度；地面模式避让建筑体量。</li><li><b>自由飞行：</b>WASD 移动，Q 下降、E 上升；也可以按住场景拖动视角。手机端用左侧摇杆移动，按住右侧按钮升降。</li><li><b>快速定位：</b>点击左侧分区；“平面俯瞰”可核对原图布局。</li><li><b>模型导出：</b>下载 GLB，在 Blender 等三维软件中继续编辑。单位为米。</li></ul><p>场景采用程序化植被与建筑。没有地形测绘、精确边界和真实建筑资料，当前版本包含六箱室内布置、入口门庭、围界、道路与设备构造细节，可用作方案设计参考。图上方不等于正北。</p>');
 window.addEventListener('keydown',e=>{if($('dialog').open)return;if(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight'].includes(e.code)&&mode!=='orbit')e.preventDefault();keys[e.code]=true});window.addEventListener('keyup',e=>keys[e.code]=false);window.addEventListener('blur',()=>{keys={};drag=null;resetTouchInput()});document.addEventListener('pointerlockchange',()=>{keys={}});
 renderer.domElement.addEventListener('pointerdown',e=>{if(mode==='orbit')return;if(drag)return;drag={x:e.clientX,y:e.clientY,pointerId:e.pointerId};renderer.domElement.setPointerCapture(e.pointerId);if(e.pointerType==='mouse'&&!document.pointerLockElement){let p=renderer.domElement.requestPointerLock();if(p?.catch)p.catch(()=>{})}});for(const event of ['pointerup','pointercancel'])window.addEventListener(event,e=>{if(drag?.pointerId===e.pointerId)drag=null});renderer.domElement.addEventListener('lostpointercapture',e=>{if(drag?.pointerId===e.pointerId)drag=null});window.addEventListener('mousemove',e=>{if(mode==='orbit')return;let dx=0,dy=0;if(document.pointerLockElement===renderer.domElement){dx=e.movementX;dy=e.movementY}else if(drag){dx=e.clientX-drag.x;dy=e.clientY-drag.y;drag={...drag,x:e.clientX,y:e.clientY}}yaw-=dx*.0025;pitch=THREE.MathUtils.clamp(pitch-dy*.0025,-1.5,1.5);camera.rotation.set(pitch,yaw,0)});renderer.domElement.addEventListener('pointermove',e=>{if(e.pointerType==='touch'&&drag?.pointerId===e.pointerId&&mode!=='orbit'){yaw-=(e.clientX-drag.x)*.004;pitch=THREE.MathUtils.clamp(pitch-(e.clientY-drag.y)*.004,-1.5,1.5);camera.rotation.set(pitch,yaw,0);drag={...drag,x:e.clientX,y:e.clientY}}});
-$('export').onclick=async()=>{let b=$('export');b.disabled=true;b.textContent='正在打包模型…';try{const exporter=new GLTFExporter();let result=await exporter.parseAsync(model,{binary:true,onlyVisible:false});let blob=new Blob([result],{type:'model/gltf-binary'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='筑梦—3D实景规划-完整设计参考.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);toast('完整设计参考 GLB 已导出，单位为米')}catch(e){console.error(e);toast('导出失败，请重试')}finally{b.disabled=false;b.innerHTML='↓ 导出三维模型 <small>GLB</small>'}};
+$('export').onclick=async()=>{let b=$('export');b.disabled=true;b.textContent='正在打包模型…';try{await waitForMaterials();const exporter=new GLTFExporter();let result=await exporter.parseAsync(model,{binary:true,onlyVisible:false});let blob=new Blob([result],{type:'model/gltf-binary'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='筑梦—3D实景规划-完整设计参考.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);toast('完整设计参考 GLB 已导出，单位为米')}catch(e){console.error(e);toast('导出失败，请重试')}finally{b.disabled=false;b.innerHTML='↓ 导出三维模型 <small>GLB</small>'}};
 const mini=$('minimap'),mc=mini.getContext('2d');function mapPoint(x,z){return [30+(x+70)*1.15,18+(z+85)*1.32]}function drawMap(){mc.clearRect(0,0,220,260);mc.fillStyle='#eef1e6';mc.fillRect(0,0,220,260);mc.fillStyle='#aab992';mc.strokeStyle='#8c9c74';mc.beginPath();land.forEach(([x,z],i)=>{let [a,b]=mapPoint(x,z);i?mc.lineTo(a,b):mc.moveTo(a,b)});mc.closePath();mc.fill();mc.stroke();mc.fillStyle='#698553';palms.forEach(p=>{let [a,b]=mapPoint(p.x,p.z);mc.beginPath();mc.arc(a,b,.65,0,6.28);mc.fill()});mc.fillStyle='#447239';orchardTrees.forEach(t=>{let [a,b]=mapPoint(t.x,t.z);mc.beginPath();mc.arc(a,b,2.7,0,6.28);mc.fill()});mc.strokeStyle='#ede6d1';roads.forEach(r=>{for(let i=1;i<r.points.length;i++){const a=r.points[i-1],b=r.points[i],steps=r.width===r.endWidth?1:12;for(let j=0;j<steps;j++){const t=j/steps,u=(j+1)/steps;mc.lineWidth=(r.width+(r.endWidth-r.width)*(t+u)/2)*1.1;mc.beginPath();mc.moveTo(...mapPoint(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t));mc.lineTo(...mapPoint(a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u));mc.stroke()}}});mc.fillStyle='#667e72';containerLayout.forEach(c=>{let [a,b]=mapPoint(c.x,c.z);mc.save();mc.translate(a,b);mc.rotate(-(c.angle||0));mc.fillRect(-c.w*.575,-c.d*.66,c.w*1.15,c.d*1.32);mc.restore()});mc.fillStyle='#3885a0';for(const spec of [irrigation,arecaWater]){let [a,b]=mapPoint(spec.house.x,spec.house.z);mc.fillRect(a-2,b-2,4,4);let [wx,wy]=mapPoint(spec.well.x,spec.well.z);mc.beginPath();mc.arc(wx,wy,1.5,0,6.28);mc.fill()}let [cx,cy]=mapPoint(camera.position.x,camera.position.z);mc.fillStyle='#294b36';mc.beginPath();mc.arc(cx,cy,4,0,6.28);mc.fill();mc.fillStyle='#647559';mc.font='10px sans-serif';mc.fillText('SITE / 位置示意',15,246)}
 window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 let frames=0;function tick(now){requestAnimationFrame(tick);let dt=Math.min((now-last)/1000,.05);last=now;if(transition){let t=THREE.MathUtils.clamp((now-transition.start)/1100,0,1),s=t*t*(3-2*t);camera.position.lerpVectors(transition.from,transition.to,s);controls.target.lerpVectors(transition.targetFrom,transition.target,s);if(t===1)transition=null}if(mode==='orbit'){controls.update()}else{let speed=(keys.ShiftLeft||keys.ShiftRight?14:5)*dt;let forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)),move=new THREE.Vector3();const paused=$('dialog').open||document.hidden;if(!paused){move.addScaledVector(forward,(keys.KeyW?1:0)-(keys.KeyS?1:0)+touchInput.forward);move.addScaledVector(right,(keys.KeyD?1:0)-(keys.KeyA?1:0)+touchInput.x)}if(move.lengthSq()>1)move.normalize();move.multiplyScalar(speed);const lift=paused?0:(keys.KeyE||touchInput.up?1:0)-(keys.KeyQ||touchInput.down?1:0);if(mode==='fly')move.y=lift*speed;else{walkEyeHeight=THREE.MathUtils.clamp(walkEyeHeight+lift*dt,1.1,3.5);move.y=0}let next=camera.position.clone().add(move);let blocked=mode==='walk'&&(boundaryClearance(next.x,next.z)<.25||collisions.some(c=>{let dx=next.x-c.x,dz=next.z-c.z,a=c.angle||0;return Math.abs(Math.cos(a)*dx-Math.sin(a)*dz)<c.w/2+.3&&Math.abs(Math.sin(a)*dx+Math.cos(a)*dz)<c.d/2+.3}));if(!blocked)camera.position.copy(next);camera.position.x=THREE.MathUtils.clamp(camera.position.x,-190,190);camera.position.z=THREE.MathUtils.clamp(camera.position.z,-220,220);camera.position.y=mode==='walk'?walkEyeHeight+(containerLayout.some(c=>{let dx=camera.position.x-c.x,dz=camera.position.z-c.z;return Math.abs(Math.cos(housingAngle)*dx-Math.sin(housingAngle)*dz)<c.w/2&&Math.abs(Math.sin(housingAngle)*dx+Math.cos(housingAngle)*dz)<c.d/2})?.315:0):THREE.MathUtils.clamp(camera.position.y,1.75,280)}renderer.render(scene,camera);if(frames++%10===0)drawMap()}
-model.userData={designVersion:'V1.26 写实场景',rooms:roomRoles,gateReference:'独立大门图稿待提供，当前为配套参考方案',units:'metres',boundary:land.map(p=>[...p]),plotArea:Math.abs(land.reduce((a,p,i)=>a+p[0]*land[(i+1)%3][1]-p[1]*land[(i+1)%3][0],0))/2,palmSpacing,roads:roads.map(r=>({name:r.name,width:r.width,endWidth:r.endWidth,surface:r.surface,points:r.points.map(p=>[...p])})),parking:{carport:{...parking.carport},temporary:{...parking.temporary}},facilityAlignment:{power:{...power},pump:{...irrigation.house}},source:'原规划图概念比例，地界和比例保持不变；道路按用户黑线调整'};
+model.userData={designVersion:'V1.27 材质细部',rooms:roomRoles,gateReference:'独立大门图稿待提供，当前为配套参考方案',units:'metres',boundary:land.map(p=>[...p]),plotArea:Math.abs(land.reduce((a,p,i)=>a+p[0]*land[(i+1)%3][1]-p[1]*land[(i+1)%3][0],0))/2,palmSpacing,roads:roads.map(r=>({name:r.name,width:r.width,endWidth:r.endWidth,surface:r.surface,points:r.points.map(p=>[...p])})),parking:{carport:{...parking.carport},temporary:{...parking.temporary}},facilityAlignment:{power:{...power},pump:{...irrigation.house}},source:'原规划图概念比例，地界和比例保持不变；道路按用户黑线调整'};
 window.__landExplorer={scene,model,camera,controls,houseRoofs,houseFacades,houseDoors,homeDoorCollisions,interiorGroups,deliveryDetails,roadGroup,palmSpacing,centralPlanting,perimeterTrees,perimeterGroup,arecaWater,arecaWaterGroup,palms,roads,goto,setMode,renderer,parking,carportGroup,carportRoofGroup,temporaryGroup,power,powerGroup,shadeTrees,shadeGroup,cableRoutes,cableGroup,irrigation,irrigationGroup,containerLayout,collisions,orchardTrees,orchardArea,land,housingAngle,passagePoints,fenceSlope,fenceIntercept};$('stats').textContent=palms.length+' 株槟榔（1.5 m 株行距） · '+orchardTrees.length+' 株果树 · '+shadeTrees.length+' 棵遮阴树';$('loading').style.display='none';tick(performance.now());
 
 function bindSizeToggle(buttonId, shellId, contentId, name){
